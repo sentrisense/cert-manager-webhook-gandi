@@ -24,6 +24,13 @@ ifeq ($(OS),windows)
 EXE=.exe
 endif
 
+ifeq ($(OS),darwin)
+ENVTEST_SHA256_CMD=shasum -a 256
+endif
+ifeq ($(OS),linux)
+ENVTEST_SHA256_CMD=sha256sum
+endif
+
 $(shell mkdir -p "$(OUT)")
 export TEST_ASSET_ETCD=_test/kubebuilder/etcd$(EXE)
 export TEST_ASSET_KUBE_APISERVER=_test/kubebuilder/kube-apiserver$(EXE)
@@ -34,12 +41,12 @@ test: _test/kubebuilder
 
 _test/kubebuilder:
 	@set -eu; \
-	test -n "$(ENVTEST_SHA256)" || { echo "unsupported envtest platform: $(OS)/$(ARCH)"; exit 1; }; \
+	test -n "$(ENVTEST_SHA256)" && test -n "$(ENVTEST_SHA256_CMD)" || { echo "unsupported envtest platform: $(OS)/$(ARCH)"; exit 1; }; \
 	tmp=; \
 	mkdir -p _test; \
 	curl -fsSL $(ENVTEST_URL) -o $(ENVTEST_ARCHIVE); \
 	trap 'rm -f $(ENVTEST_ARCHIVE); rm -rf "$$tmp"' EXIT; \
-	printf '%s  %s\n' "$(ENVTEST_SHA256)" "$(ENVTEST_ARCHIVE)" | sha256sum -c -; \
+	printf '%s  %s\n' "$(ENVTEST_SHA256)" "$(ENVTEST_ARCHIVE)" | $(ENVTEST_SHA256_CMD) -c -; \
 	tmp="$$(mktemp -d _test/envtest.XXXXXX)"; \
 	tar -xzf $(ENVTEST_ARCHIVE) -C "$$tmp"; \
 	test -x "$$tmp/controller-tools/envtest/etcd$(EXE)"; \
