@@ -2,33 +2,56 @@ name: Release Charts
 
 on:
   push:
-    branches:
-      - main
+    tags:
+      - "v*"
+  workflow_call:
+    inputs:
+      image_digest:
+        required: true
+        type: string
 
 jobs:
   release:
-    # depending on default permission settings for your org (contents being read-only or read-write for workloads), you will have to add permissions
-    # see: https://docs.github.com/en/actions/security-guides/automatic-token-authentication#modifying-the-permissions-for-the-github_token
+    if: github.event_name == 'workflow_call'
     permissions:
-      contents: write
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Configure Git
-        run: |
-          git config user.name "$GITHUB_ACTOR"
-          git config user.email "$GITHUB_ACTOR@users.noreply.github.com"
 
       - name: Install Helm
         uses: azure/setup-helm@v4
         with:
           version: v3.18.2
 
-      - name: Run chart-releaser
-        uses: helm/chart-releaser-action@v1.7.0
+      - name: Validate image digest and prepare chart
+        id: chart
         env:
-          CR_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+          IMAGE_DIGEST: ${{ inputs.image_digest }}
+        run: |
+          set -euo pipefail
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          chart_root="$(mktemp -d)"
+          chart_dir="$chart_root/cert-manager-webhook-gandi"
+          cp -a charts/cert-manager-webhook-gandi "$chart_dir"
+          sed -i "s|^  digest:.*|  digest: \"$IMAGE_DIGEST\"|" "$chart_dir/values.yaml"
+          echo "chart_dir=$chart_dir" >> "$GITHUB_OUTPUT"
+
+      - name: Package chart
+        env:
+          CHART_DIR: ${{ steps.chart.outputs.chart_dir }}
+        run: |
+          set -euo pipefail
+          helm lint "$CHART_DIR"
+          mkdir dist
+          helm package "$CHART_DIR" --destination dist
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publish chart
+        run: helm push dist/cert-manager-webhook-gandi-0.6.0-sentrisense.1.tgz oci://ghcr.io/sentrisense/charts
