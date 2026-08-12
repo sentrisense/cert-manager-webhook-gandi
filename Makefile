@@ -8,7 +8,9 @@ IMAGE_TAG := "0.4.0"
 
 OUT := $(shell pwd)/_out
 
-KUBE_VERSION=1.31.1
+KUBE_VERSION=1.31.0
+ENVTEST_ARCHIVE=envtest-v$(KUBE_VERSION)-$(OS)-$(ARCH).tar.gz
+ENVTEST_URL=https://github.com/kubernetes-sigs/controller-tools/releases/download/envtest-v$(KUBE_VERSION)/$(ENVTEST_ARCHIVE)
 
 $(shell mkdir -p "$(OUT)")
 export TEST_ASSET_ETCD=_test/kubebuilder/etcd
@@ -19,12 +21,12 @@ test: _test/kubebuilder
 	$(GO) test -v .
 
 _test/kubebuilder:
-	curl -fsSL https://go.kubebuilder.io/test-tools/$(KUBE_VERSION)/$(OS)/$(ARCH) -o kubebuilder-tools.tar.gz
+	curl -fsSL $(ENVTEST_URL) -o $(ENVTEST_ARCHIVE)
 	mkdir -p _test/kubebuilder
-	tar -xvf kubebuilder-tools.tar.gz
-	mv kubebuilder/bin/* _test/kubebuilder/
-	rm kubebuilder-tools.tar.gz
-	rm -R kubebuilder
+	tar -xvf $(ENVTEST_ARCHIVE)
+	mv controller-tools/envtest/* _test/kubebuilder/
+	rm $(ENVTEST_ARCHIVE)
+	rm -R controller-tools
 
 clean: clean-kubebuilder
 

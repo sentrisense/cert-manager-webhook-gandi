@@ -12,6 +12,13 @@ var (
 )
 
 func TestRunsSuite(t *testing.T) {
+	if zone == "" {
+		t.Skip("set TEST_ZONE_NAME and configure testdata/gandi to run the live Gandi conformance suite")
+	}
+	if _, err := os.Stat("testdata/gandi/config.json"); err != nil {
+		t.Skip("configure testdata/gandi/config.json to run the live Gandi conformance suite")
+	}
+
 	// The manifest path should contain a file named config.json that is a
 	// snippet of valid configuration that should be included on the
 	// ChallengeRequest passed as part of the test cases.
