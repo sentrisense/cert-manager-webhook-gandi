@@ -2,20 +2,51 @@ name: CI
 
 on:
   push:
-    branches:
-      - main
-      - dev
     tags:
-      - "*"
+      - "v*"
+    branches:
+      - "**"
+  pull_request:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: sintef/cert-manager-webhook-gandi
+  IMAGE_NAME: sentrisense/cert-manager-webhook-gandi
 
 jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: go test -v .
+
+      - name: Validate release tag
+        if: github.ref_type == 'tag'
+        run: |
+          set -euo pipefail
+          chart_version="$(awk -F ': ' '/^version:/{print $2}' charts/cert-manager-webhook-gandi/Chart.yaml)"
+          [[ "$GITHUB_REF_NAME" == "v$chart_version" ]]
+
   build-and-push-image:
     name: Build and push Docker image
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+
+    outputs:
+      image_digest: ${{ steps.build.outputs.digest }}
 
     permissions:
       contents: read
@@ -28,7 +59,7 @@ jobs:
       - name: Get versions
         id: versions
         run: |
-          echo go_version=$(go mod edit -json | grep -Po '"Go":\s+"([0-9.]+)"' | sed -E 's/.+"([0-9.]+)"/\1/') >> $GITHUB_OUTPUT
+          echo "go_version=$(awk '/^go / {print $2}' go.mod)" >> "$GITHUB_OUTPUT"
 
       - name: Login to Docker Hub
         uses: docker/login-action@v3
@@ -47,11 +78,23 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: ./
           platforms: linux/amd64,linux/arm64
           push: true
+          provenance: true
           build-args: GO_VERSION=${{ steps.versions.outputs.go_version }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  release-chart:
+    needs: build-and-push-image
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/release-charts.yaml
+    with:
+      image_digest: ${{ needs.build-and-push-image.outputs.image_digest }}
